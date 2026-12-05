@@ -1,14 +1,21 @@
-# My Garage v0.2
+# My Garage v0.2.1
 
 Mobile-first personal vehicle tracker. No subscription or account required for local use. Optional Firebase sync is disabled until configured.
 
 ## Upgrade from v0.1 (IMPORTANT)
 1. On your phone, open the existing app → Settings → Export JSON. Keep the backup outside the repository. If desktop has separate records, export those too.
-2. Extract this ZIP. In the **existing** GitHub repository, replace the files at the same paths with these files. Do not create a new repository or change the site address. Commit the changes. The Firestore rules file is a reference for Firebase setup, not something GitHub Pages executes.
-3. Open your existing site online in Chrome. Refresh and close/reopen the installed app to let the updated service worker activate. Settings / sidebar should show v0.2. Do not clear browser storage or uninstall to force an update.
+2. Extract this ZIP. In the **existing** GitHub repository, replace the files at the same paths with these files, and add the two new files `app.js` and `style.css` next to `index.html` (the app code and styles used to be inline). Do not create a new repository or change the site address. Commit the changes. The Firestore rules file is a reference for Firebase setup, not something GitHub Pages executes.
+3. Open your existing site online in Chrome. Refresh and close/reopen the installed app to let the updated service worker activate. Settings (bottom of the page) or the desktop sidebar should show v0.2.1. Do not clear browser storage or uninstall to force an update.
 4. Confirm your vehicles, readings, schedules, services, expenses, and savings are still present. Version 0.2 uses the same localStorage key and backup schema (version 1). If necessary, import your saved JSON backup via Settings; import replaces local records.
 
-## What's new
+## What's new in v0.2.1
+- Code is split into `index.html`, `app.js` and `style.css` and reformatted so it is reviewable.
+- If saved data on the device cannot be read (damaged, or written by a newer version), a raw copy is now kept under the browser storage key `my-garage-v1-unreadable` before anything can overwrite it, and a notice explains what happened.
+- **Upload local copy** now works even when the cloud copy is unreadable, instead of pausing forever.
+- Backup import, cloud download and startup now check that dates and numbers in every record are well formed, and the months-interval field is escaped when displayed.
+- The version is shown in Settings so you can confirm an update on a phone.
+
+## What's new in v0.2
 - Separate starting/purchase odometer and current odometer in vehicle setup; entering a higher current reading records it today. Existing records remain unchanged. Correct mistaken high readings in Mileage rather than lowering the current odometer in the vehicle form.
 - Garage → Update mileage records an odometer reading without leaving the dashboard.
 - When creating a reminder with a last-service mileage above the known odometer, confirm the minimum known mileage update (or cancel and enter your actual current reading). This does not create a paid service entry. Historical services can be logged at their original dates if consistent with existing odometer history.
