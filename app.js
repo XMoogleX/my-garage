@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "0.3.2", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
+const APP_VERSION = "0.3.3", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
   let d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }, day = (s) => new Date(s + "T12:00:00"), days = (a, b) => Math.round((day(b) - day(a)) / 864e5), fmt = (s) => s ? day(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Not recorded", monthAdd = (s, n) => {
@@ -407,19 +407,24 @@ function fundSuggestions(v, bucket) {
   const a = annual(v).value, periods = num(v.payPeriods) || 26, out = [];
   const add = (label, value) => {
     value = Math.round(value * 100) / 100;
-    if (Number.isFinite(value) && value > 0) out.push({ label, value });
+    if (Number.isFinite(value) && value !== 0) out.push({ label, value });
   };
   if (bucket === "repair") {
-    if (a > 0) add("Normal rate", a / periods * num(v.repairRate));
+    const r = num(v.repairRate), bal = fundBalance(v, "repair");
+    if (a > 0 && r > 0) {
+      add("One paycheck", a / periods * r);
+      add("One month", a / 12 * r);
+    }
+    if (bal > 0) add("Withdraw balance", -bal);
     return out;
   }
   const i = infos(v).find((x) => x.p.id === bucket);
-  if (!i || !(i.gap > 0)) return out;
-  if (!i.over && a > 0) {
-    if (i.normal !== null) add("Normal rate", Math.min(i.gap, i.normal * a / periods));
-    if (i.catchup !== null) add("Catch-up rate", Math.min(i.gap, i.catchup * a / periods));
+  if (!i) return out;
+  if (i.gap > 0) {
+    add(i.over ? "Needed now" : "Remaining to goal", i.gap);
+    if (!i.over && i.catchup !== null && a > 0) add("Recommended / paycheck", Math.min(i.gap, i.catchup * a / periods));
+    if (!i.over && i.normal !== null && a > 0) add("Normal / paycheck", Math.min(i.gap, i.normal * a / periods));
   }
-  add("Remaining to goal", i.gap);
   return out;
 }
 function fundForm(id = "", bucket = "") {
