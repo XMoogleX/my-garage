@@ -1,16 +1,19 @@
-# My Garage v0.3.1
+# My Garage v0.3.2
 
 Mobile-first personal vehicle tracker. No subscription or account required for local use. Optional Firebase sync is disabled until configured.
 
 ## Upgrade from v0.1 (IMPORTANT)
 1. On your phone, open the existing app → Settings → Export JSON. Keep the backup outside the repository. If desktop has separate records, export those too.
 2. Extract this ZIP. In the **existing** GitHub repository, replace the files at the same paths with these files, and add the two new files `app.js` and `style.css` next to `index.html` (the app code and styles used to be inline). Do not create a new repository or change the site address. Commit the changes. The Firestore rules file is a reference for Firebase setup, not something GitHub Pages executes.
-3. Open your existing site online in Chrome. Refresh and close/reopen the installed app to let the updated service worker activate. Settings (bottom of the page) or the desktop sidebar should show v0.3.1. Do not clear browser storage or uninstall to force an update.
+3. Open your existing site online in Chrome. Refresh and close/reopen the installed app to let the updated service worker activate. Settings (bottom of the page) or the desktop sidebar should show v0.3.2. Do not clear browser storage or uninstall to force an update.
 4. Confirm your vehicles, readings, schedules, services, expenses, and savings are still present. Version 0.2 uses the same localStorage key and backup schema (version 1). If necessary, import your saved JSON backup via Settings; import replaces local records.
+
+## What's new in v0.3.2
+- **Deposit buttons** in Savings → Record savings, under the Amount box: **Normal rate**, **Catch-up rate** and **Remaining to goal**. They fill in one paycheck's deposit and match the Normal / paycheck and Recommended deposit figures on the bucket card. You can always type your own amount instead, and use a minus sign to subtract. Unexpected repairs shows Normal rate only (one paycheck at your reserve rate). Overdue items show Remaining to goal only, and fully funded items show no buttons.
 
 ## What's new in v0.3.1
 - Fixed: editing a vehicle from Savings (Change rate or Edit assumptions) no longer jumps to the Garage tab. You stay where you were. Adding a new vehicle still opens the Garage.
-- **Quick amounts** in Savings → Record savings: tap a button to fill the amount from the selected bucket. Maintenance buckets offer remaining to goal (or needed now), recommended and normal per-paycheck deposits, 25% / 50% / full of the estimated cost, and withdrawals for the full balance or estimated cost. Unexpected repairs offers one paycheck or one month at your reserve rate, and a withdrawal of the balance. The amount stays editable.
+- Superseded in v0.3.2: the Record savings buttons were simplified (see above).
 
 ## What's new in v0.3.0
 - **Fuel tab:** log fill-ups (date, odometer, gallons, total paid or price per gallon). Gallons, total and price per gallon calculate each other as you type.

@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "0.3.1", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
+const APP_VERSION = "0.3.2", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
   let d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }, day = (s) => new Date(s + "T12:00:00"), days = (a, b) => Math.round((day(b) - day(a)) / 864e5), fmt = (s) => s ? day(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Not recorded", monthAdd = (s, n) => {
@@ -407,37 +407,25 @@ function fundSuggestions(v, bucket) {
   const a = annual(v).value, periods = num(v.payPeriods) || 26, out = [];
   const add = (label, value) => {
     value = Math.round(value * 100) / 100;
-    if (Number.isFinite(value) && value !== 0) out.push({ label, value });
+    if (Number.isFinite(value) && value > 0) out.push({ label, value });
   };
   if (bucket === "repair") {
-    const r = num(v.repairRate), bal = fundBalance(v, "repair");
-    if (a > 0 && r > 0) {
-      add("One paycheck", a / periods * r);
-      add("One month", a / 12 * r);
-    }
-    if (bal > 0) add("Withdraw balance", -bal);
+    if (a > 0) add("Normal rate", a / periods * num(v.repairRate));
     return out;
   }
   const i = infos(v).find((x) => x.p.id === bucket);
-  if (!i) return out;
-  if (i.gap > 0) {
-    add(i.over ? "Needed now" : "Remaining to goal", i.gap);
-    if (!i.over && i.catchup !== null && a > 0) add("Recommended / paycheck", Math.min(i.gap, i.catchup * a / periods));
-    if (!i.over && i.normal !== null && a > 0) add("Normal / paycheck", Math.min(i.gap, i.normal * a / periods));
+  if (!i || !(i.gap > 0)) return out;
+  if (!i.over && a > 0) {
+    if (i.normal !== null) add("Normal rate", Math.min(i.gap, i.normal * a / periods));
+    if (i.catchup !== null) add("Catch-up rate", Math.min(i.gap, i.catchup * a / periods));
   }
-  if (i.cost > 0) {
-    add("25% of cost", i.cost * 0.25);
-    add("50% of cost", i.cost * 0.5);
-    add("Full cost", i.cost);
-  }
-  if (i.balance > 0) add("Withdraw balance", -i.balance);
-  if (i.cost > 0) add("Withdraw cost", -i.cost);
+  add("Remaining to goal", i.gap);
   return out;
 }
 function fundForm(id = "", bucket = "") {
   let v = vehicle(), f = own("funds", v).find((x) => x.id === id) || {}, plans = own("plans", v), options = [["repair", "Unexpected repairs"], ...plans.map((p) => [p.id, p.name])];
   if (f.bucket && !options.some(([b]) => b === f.bucket)) options.push([f.bucket, "Archived bucket"]);
-  modal(id ? "Edit savings transaction" : "Record savings", field("bucket", "Savings bucket", f.bucket || bucket || "repair", { options, full: true }) + dateField("date", "Date", f.date || today(), { required: true, max: today() }) + decimal("amount", "Amount ($)", f.amount ?? "", { required: true, min: -9999999, help: "Positive = deposit. Negative = withdrawal / adjustment." }) + '<div class="field full"><label>Quick amounts</label><div class="chips" id="quickAmounts"></div><small>Tap one to fill the amount, then adjust it if you like. Based on the selected bucket\u2019s estimated cost and your savings pace.</small></div>' + field("notes", "Notes", f.notes, { full: true }), (x) => {
+  modal(id ? "Edit savings transaction" : "Record savings", field("bucket", "Savings bucket", f.bucket || bucket || "repair", { options, full: true }) + dateField("date", "Date", f.date || today(), { required: true, max: today() }) + decimal("amount", "Amount ($)", f.amount ?? "", { required: true, min: -9999999, help: "Positive = deposit. Negative = withdrawal / adjustment." }) + '<div class="field full"><label>Quick amounts</label><div class="chips" id="quickAmounts"></div><small>Tap a button to fill in a deposit, or type your own amount above. Use a minus sign to subtract.</small></div>' + field("notes", "Notes", f.notes, { full: true }), (x) => {
     validLogDate(x.date, v);
     ensure(num(x.amount) !== 0, "Enter a nonzero amount.");
     upsert("funds", { id: id || uid(), vid: v.id, bucket: x.bucket, date: x.date, amount: num(x.amount), notes: x.notes });
@@ -446,7 +434,7 @@ function fundForm(id = "", bucket = "") {
   const bucketEl = $("f_bucket"), amountEl = $("f_amount"), box = $("quickAmounts");
   const draw = () => {
     const list = fundSuggestions(v, bucketEl.value);
-    box.innerHTML = list.length ? list.map((s) => `<button type="button" class="small" data-value="${s.value.toFixed(2)}">${esc(s.label)}: <b>${s.value < 0 ? "\u2212" : ""}${money(Math.abs(s.value))}</b></button>`).join("") : '<span class="sub">Add a cost estimate or mileage to see suggestions.</span>';
+    box.innerHTML = list.length ? list.map((s) => `<button type="button" class="small" data-value="${s.value.toFixed(2)}">${esc(s.label)}: <b>${s.value < 0 ? "\u2212" : ""}${money(Math.abs(s.value))}</b></button>`).join("") : '<span class="sub">No suggested amounts for this bucket right now. Type an amount above.</span>';
   };
   bucketEl.addEventListener("change", draw);
   box.addEventListener("click", (e) => {
