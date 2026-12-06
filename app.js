@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "0.2.1", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
+const APP_VERSION = "0.2.2", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
   let d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }, day = (s) => new Date(s + "T12:00:00"), days = (a, b) => Math.round((day(b) - day(a)) / 864e5), fmt = (s) => s ? day(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Not recorded", monthAdd = (s, n) => {
@@ -303,12 +303,20 @@ function serviceForm(id = "", planId = "") {
     tab = "service";
     serviceFilter = "history";
   });
+  const autoFilled = id ? {} : { name: p?.name ?? "", cost: p ? String(p.cost) : "", type: "Maintenance" };
+  const fillIfUntouched = (key, value) => {
+    const el = $("f_" + key);
+    if (el.value === "" || el.value === autoFilled[key]) {
+      el.value = value;
+      autoFilled[key] = String(value);
+    }
+  };
   $("f_planId").addEventListener("change", (e) => {
     let plan = plans.find((p2) => p2.id === e.target.value);
     if (plan) {
-      $("f_name").value = plan.name;
-      $("f_cost").value = plan.cost;
-      $("f_type").value = "Maintenance";
+      fillIfUntouched("name", plan.name);
+      fillIfUntouched("cost", plan.cost);
+      fillIfUntouched("type", "Maintenance");
     }
   });
 }
