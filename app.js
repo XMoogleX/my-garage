@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "0.2.2", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
+const APP_VERSION = "0.3.0", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
   let d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }, day = (s) => new Date(s + "T12:00:00"), days = (a, b) => Math.round((day(b) - day(a)) / 864e5), fmt = (s) => s ? day(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Not recorded", monthAdd = (s, n) => {
@@ -10,7 +10,7 @@ const APP_VERSION = "0.2.2", KEY = "my-garage-v1", $ = (id) => document.getEleme
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const categories = ["Fuel", "Maintenance", "Repair", "Insurance", "Registration", "Parking / tolls", "Other", "Loan interest", "Loan payment", "Purchase"];
-const tabs = [["garage", "\u25B0", "Garage"], ["service", "\u2692", "Service"], ["mileage", "\u25F4", "Mileage"], ["savings", "\u25C8", "Savings"], ["costs", "\u25A5", "Costs"]];
+const tabs = [["garage", "\u25B0", "Garage"], ["service", "\u2692", "Service"], ["fuel", '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" style="vertical-align:-.12em"><path d="M12 2.5c3.5 4.2 6 7.2 6 10.5a6 6 0 0 1-12 0c0-3.3 2.5-6.3 6-10.5z"/></svg>', "Fuel"], ["mileage", "\u25F4", "Mileage"], ["savings", "\u25C8", "Savings"], ["costs", "\u25A5", "Costs"]];
 const fresh = () => ({ version: 1, vehicles: [], readings: [], plans: [], services: [], expenses: [], funds: [], active: null });
 let db = fresh(), storageIssue = false, unreadableCopy = false;
 {
@@ -53,7 +53,7 @@ function checkFields(o) {
     readings: (r) => isDate(r.date) && isNum(r.odo),
     plans: (p) => optNum(p.intervalMiles) && optNum(p.intervalMonths) && optNum(p.cost) && optNum(p.lastOdo) && optDate(p.lastDate),
     services: (s) => isDate(s.date) && optNum(s.odo) && optNum(s.cost),
-    expenses: (e) => isDate(e.date) && isNum(e.amount),
+    expenses: (e) => isDate(e.date) && isNum(e.amount) && optNum(e.gallons) && optNum(e.odo),
     funds: (f) => isDate(f.date) && isNum(f.amount) && typeof f.bucket === "string"
   };
   for (let k in rules) o[k].forEach((x, i) => {
@@ -86,8 +86,10 @@ function own(k, v = vehicle()) {
 function vname(v) {
   return v.name || [v.year, v.make, v.model].filter(Boolean).join(" ") || "Vehicle";
 }
+const hasOdo = (x) => x.odo !== null && x.odo !== void 0 && x.odo !== "";
+const isFill = (e) => e.category === "Fuel" && num(e.gallons) > 0 && hasOdo(e);
 function points(v) {
-  return [{ id: "base", date: v.startDate, odo: num(v.startOdo) }, ...own("readings", v), ...own("services", v).filter((s) => s.odo !== null && s.odo !== "").map((s) => ({ date: s.date, odo: num(s.odo) }))].sort((a, b) => a.date.localeCompare(b.date) || num(a.odo) - num(b.odo));
+  return [{ id: "base", date: v.startDate, odo: num(v.startOdo) }, ...own("readings", v), ...own("services", v).filter((s) => s.odo !== null && s.odo !== "").map((s) => ({ date: s.date, odo: num(s.odo) })), ...own("expenses", v).filter(hasOdo).map((e) => ({ date: e.date, odo: num(e.odo) }))].sort((a, b) => a.date.localeCompare(b.date) || num(a.odo) - num(b.odo));
 }
 function odo(v) {
   return Math.max(0, ...points(v).map((x) => num(x.odo)));
@@ -144,6 +146,36 @@ function entryButtons(edit, del2, id) {
 function progress(value, style = "") {
   return `<div class="progress"><i class="${style}" style="width:${Math.max(0, Math.min(100, value * 100))}%"></i></div>`;
 }
+function fuelStats(v) {
+  const fills = own("expenses", v).filter(isFill).sort((a, b) => num(a.odo) - num(b.odo) || a.date.localeCompare(b.date));
+  const segments = new Map();
+  let anchor = null, gal = 0, cost = 0;
+  for (const f of fills) {
+    if (f.skipped) {
+      anchor = null;
+      gal = 0;
+      cost = 0;
+    }
+    if (anchor) {
+      gal += num(f.gallons);
+      cost += num(f.amount);
+      if (f.full) {
+        const mi = num(f.odo) - num(anchor.odo);
+        if (mi > 0 && gal > 0) segments.set(f.id, { fill: f, miles: mi, gallons: gal, cost, mpg: mi / gal });
+        anchor = f;
+        gal = 0;
+        cost = 0;
+      }
+    } else if (f.full) {
+      anchor = f;
+      gal = 0;
+      cost = 0;
+    }
+  }
+  const list = [...segments.values()], sum = (k) => list.reduce((a, x) => a + x[k], 0);
+  const allGal = fills.reduce((a, f) => a + num(f.gallons), 0), allCost = fills.reduce((a, f) => a + num(f.amount), 0);
+  return { fills, segments, list, avg: sum("gallons") > 0 ? sum("miles") / sum("gallons") : null, last: list.at(-1) || null, costPerMile: sum("miles") > 0 ? sum("cost") / sum("miles") : null, avgPrice: allGal > 0 ? allCost / allGal : null };
+}
 function planCard(i, mini = false) {
   let { p, last, dueOdo, dueDate, remaining, daysLeft, style, status } = i;
   return `<article class="card"><div class="lineitem"><div><h3>${esc(p.name)}</h3><div class="sub">${[p.intervalMiles ? `Every ${miles(p.intervalMiles)}` : "", p.intervalMonths ? `Every ${esc(p.intervalMonths)} mo` : ""].filter(Boolean).join(" or ")}</div></div><span class="pill ${style}">${status}</span></div>${progress(i.progress, style)}<div class="details">${remaining !== null ? `<span><b>${miles(Math.abs(remaining))}</b> ${remaining < 0 ? "overdue" : "remaining"}</span>` : ""}${dueDate ? `<span><b>${fmt(dueDate)}</b> due</span>` : ""}${i.missing ? "<span>Record last service to calculate all intervals.</span>" : ""}</div>${mini ? "" : `<div class="details"><span>Next odometer: <b>${dueOdo === null ? "\u2014" : miles(dueOdo)}</b></span><span>Estimated cost: <b>${money(p.cost)}</b></span></div><div class="actions" style="margin-top:12px">${btn("Log service", "addService", p.id, "primary small")}${btn("Edit", "editPlan", p.id, "small")}${btn("Delete", "delPlan", p.id, "small danger")}</div>`}</article>`;
@@ -156,22 +188,33 @@ function render() {
   let view;
   if (tab === "settings") view = settings();
   else if (!v && tab !== "garage") view = head("Your garage", "Add a vehicle to start tracking.") + empty("No vehicles yet", "Your service history, mileage and costs will appear here.", btn("Add vehicle", "addVehicle", "", "primary"));
-  else view = ({ garage, service, mileage, savings, costs }[tab] || garage)(v);
+  else view = ({ garage, service, fuel, mileage, savings, costs }[tab] || garage)(v);
   $("screen").innerHTML = (storageIssue ? '<div class="notice warn">Local storage could not be read or saved. Export any visible records before reloading.</div>' : "") + (unreadableCopy ? '<div class="notice warn">Saved data on this device could not be read (damaged, or written by a newer version). A raw copy was kept under the browser storage key ' + KEY + "-unreadable. Import a JSON backup or update the app before adding records.</div>" : "") + view;
 }
 function garage(v) {
   let h = head("Your garage", "Maintain your vehicles. Know what they cost.", btn("Add vehicle", "addVehicle", "", "primary") + (v ? btn("Update mileage", "quickReading", "", "small") : "") + btn("Settings", "settings", "", "small"));
   if (!v) return h + empty("Start with your first vehicle", "Enter your starting mileage and an annual driving estimate. Everything else is optional.", btn("Add a vehicle", "addVehicle", "", "primary"));
   let all = infos(v), due = all.filter((i) => i.over || i.near), a = annual(v);
-  return h + `<div class="grid">${metric("Current odometer", miles(odo(v)), esc(vname(v)))}${metric("Maintenance alerts", due.length, `${all.filter((i) => i.over).length} due now \xB7 ${all.filter((i) => i.near && !i.over).length} due soon`, true)}${metric("Annual driving", miles(a.value), a.source)}</div><div class="section"><h2>Upcoming service</h2>${btn("View schedule", "goService", "", "small")}</div><div class="stack">${all.length ? all.slice(0, 3).map((i) => planCard(i, true)).join("") : empty("No maintenance schedule", "Add an interval and estimated cost for each service.", btn("Add maintenance item", "addPlan", "", "primary"))}</div><div class="section"><h2>Vehicles</h2><span class="sub">${db.vehicles.length} total</span></div><div class="two">${db.vehicles.map((x) => `<article class="card vehicle-card ${x.id === v.id ? "selected" : ""}"><div class="title-line"><span class="eyebrow">${esc([x.year, x.make, x.model].filter(Boolean).join(" ") || "Vehicle")}</span>${x.id === v.id ? '<span class="pill">Active</span>' : ""}</div><h2>${esc(vname(x))}</h2><div class="metric">${miles(odo(x))}</div><p class="sub">${esc(x.engine || "")}${x.engine && x.trim ? " \xB7 " : ""}${esc(x.trim || "")}</p>${x.notes ? `<p class="service-note">${esc(x.notes)}</p>` : ""}<div class="actions">${x.id !== v.id ? btn("Select", "selectVehicle", x.id, "small primary") : btn("Log mileage", "addReading", "", "small primary")}${btn("Edit", "editVehicle", x.id, "small")}${btn("Delete", "delVehicle", x.id, "small danger")}</div></article>`).join("")}</div>`;
+  return h + `<div class="grid">${metric("Current odometer", miles(odo(v)), esc(vname(v)))}${metric("Maintenance alerts", due.length, `${all.filter((i) => i.over).length} due now \xB7 ${all.filter((i) => i.near && !i.over).length} due soon`, true)}${metric("Annual driving", miles(a.value), a.source)}</div><div class="section"><h2>Quick log</h2></div><div class="actions quick">${btn("Fill-up", "addFuel", "", "primary")}${btn("Service / repair", "addService")}${btn("Odometer", "quickReading")}</div><div class="section"><h2>Upcoming service</h2>${btn("View schedule", "goService", "", "small")}</div><div class="stack">${all.length ? all.slice(0, 3).map((i) => planCard(i, true)).join("") : empty("No maintenance schedule", "Add an interval and estimated cost for each service.", btn("Add maintenance item", "addPlan", "", "primary"))}</div><div class="section"><h2>Vehicles</h2><span class="sub">${db.vehicles.length} total</span></div><div class="two">${db.vehicles.map((x) => `<article class="card vehicle-card ${x.id === v.id ? "selected" : ""}"><div class="title-line"><span class="eyebrow">${esc([x.year, x.make, x.model].filter(Boolean).join(" ") || "Vehicle")}</span>${x.id === v.id ? '<span class="pill">Active</span>' : ""}</div><h2>${esc(vname(x))}</h2><div class="metric">${miles(odo(x))}</div><p class="sub">${esc(x.engine || "")}${x.engine && x.trim ? " \xB7 " : ""}${esc(x.trim || "")}</p>${x.notes ? `<p class="service-note">${esc(x.notes)}</p>` : ""}<div class="actions">${x.id !== v.id ? btn("Select", "selectVehicle", x.id, "small primary") : btn("Log mileage", "addReading", "", "small primary")}${btn("Edit", "editVehicle", x.id, "small")}${btn("Delete", "delVehicle", x.id, "small danger")}</div></article>`).join("")}</div>`;
 }
 function service(v) {
   let list = infos(v), history = own("services", v).sort((a, b) => b.date.localeCompare(a.date) || num(b.odo) - num(a.odo));
   return head("Service", "Plan preventive maintenance and record completed work.", btn("Add schedule", "addPlan", "", "primary") + btn("Log service / repair", "addService")) + `<div class="filters"><button data-service-filter="schedule" class="${serviceFilter === "schedule" ? "active" : ""}">Schedule (${list.length})</button><button data-service-filter="history" class="${serviceFilter === "history" ? "active" : ""}">History (${history.length})</button></div><div class="stack">${serviceFilter === "schedule" ? list.length ? list.map((i) => planCard(i)).join("") : empty("No scheduled services", "Add oil changes, tires, fluids, or any other maintenance item.", btn("Add schedule", "addPlan", "", "primary")) : history.length ? history.map((s) => `<article class="card"><div class="lineitem"><div><h3>${esc(s.name)}</h3><div class="sub">${fmt(s.date)} \xB7 ${miles(s.odo)} \xB7 ${esc(s.type)}</div></div><div class="right"><b>${money(s.cost)}</b><div class="sub">${esc(s.who || "")}</div></div></div>${s.notes ? `<p class="service-note">${esc(s.notes)}</p>` : ""}${s.funded ? '<div class="details">Paid from tracked savings</div>' : ""}${entryButtons("editService", "delService", s.id)}</article>`).join("") : empty("No service history", "Log completed maintenance or repairs here.", btn("Log service", "addService", "", "primary"))}</div>`;
 }
+function fuel(v) {
+  const s = fuelStats(v), fills = [...s.fills].reverse(), gal = (x) => num(x).toLocaleString("en-US", { maximumFractionDigits: 3 });
+  const h = head("Fuel", "Log fill-ups and track fuel economy.", btn("Log fill-up", "addFuel", "", "primary"));
+  if (!fills.length) return h + empty("No fill-ups yet", "Log a fill-up with the odometer reading and gallons. After two full tanks you will see your miles per gallon.", btn("Log fill-up", "addFuel", "", "primary"));
+  const recent = s.list.slice(-12), hi = Math.max(0, ...recent.map((x) => x.mpg)), lo = Math.min(...recent.map((x) => x.mpg));
+  const trend = recent.length >= 2 ? `<article class="card"><h2>MPG by tank</h2><div class="spark" role="img" aria-label="Miles per gallon for the last ${recent.length} tanks, from ${lo.toFixed(1)} to ${hi.toFixed(1)}">${recent.map((x) => `<i style="height:${Math.max(12, x.mpg / hi * 100)}%" title="${esc(fmt(x.fill.date))}: ${x.mpg.toFixed(1)} MPG"></i>`).join("")}</div><div class="details"><span>Last ${recent.length} tanks</span><span>Low <b>${lo.toFixed(1)}</b></span><span>High <b>${hi.toFixed(1)}</b></span></div></article>` : "";
+  return h + `<div class="grid">${metric("Average MPG", s.avg === null ? "\u2014" : s.avg.toFixed(1), s.list.length ? `${s.list.length} measured tank${s.list.length === 1 ? "" : "s"}` : "Needs two full tanks", true)}${metric("Last tank", s.last ? s.last.mpg.toFixed(1) + " MPG" : "\u2014", s.last ? `${fmt(s.last.fill.date)} \xB7 ${miles(s.last.miles)}` : "Not measured yet")}${metric("Fuel cost / mile", s.costPerMile === null ? "\u2014" : "$" + rate(s.costPerMile), s.avgPrice ? `$${s.avgPrice.toFixed(3)} avg per gallon` : "")}</div><div class="notice">MPG is measured between full tanks: miles driven divided by the gallons added since the earlier full fill-up. Your first full fill-up is only the starting point. Partial fills count toward the next full one. If you forgot to log a fill-up, tick that box on the next entry so the gap is not counted.</div>${trend}<div class="section"><h2>Fill-up history</h2><span class="sub">${fills.length} logged</span></div><div class="stack">${fills.map((f) => {
+    const seg = s.segments.get(f.id), odd = seg && (seg.mpg < 3 || seg.mpg > 150);
+    return `<article class="card"><div class="lineitem"><div><h3>${gal(f.gallons)} gal \xB7 ${money(f.amount)}</h3><div class="sub">${fmt(f.date)} \xB7 ${miles(f.odo)} \xB7 $${(num(f.amount) / num(f.gallons)).toFixed(3)}/gal</div></div><div class="right">${seg ? `<b>${seg.mpg.toFixed(1)}</b> <span class="sub">MPG</span>` : `<span class="sub">${f.full ? "Starting point" : "Partial fill"}</span>`}${entryButtons("editFuel", "delFuel", f.id)}</div></div>${seg ? `<div class="details"><span>${miles(seg.miles)} on ${seg.gallons.toFixed(2)} gal</span><span>$${rate(seg.cost / seg.miles)} per mile</span></div>` : ""}${f.skipped ? '<p class="service-note">A previous fill-up was not logged, so measuring starts again here.</p>' : ""}${odd ? '<p class="service-note">This looks unusual. Check the odometer and gallons for this and the previous fill-up.</p>' : ""}${f.notes ? `<p class="service-note">${esc(f.notes)}</p>` : ""}</article>`;
+  }).join("")}</div>`;
+}
 function mileage(v) {
   let a = annual(v), rows = own("readings", v).sort((a2, b) => b.date.localeCompare(a2.date) || b.odo - a2.odo);
-  return head("Mileage", "Keep the odometer current to update service reminders.", btn("Log mileage", "addReading", "", "primary")) + `<div class="grid">${metric("Odometer", miles(odo(v)), "Highest recorded reading")}${metric("Distance tracked", miles(distance(v)), `Since ${fmt(v.startDate)}`)}${metric("Estimated annual miles", miles(a.value), a.source, true)}</div><div class="notice">The annual estimate uses your actual first and latest readings once they span at least 30 days and show positive mileage. Before that it uses the vehicle\u2019s manual estimate. Service logs also count as odometer readings.</div><div class="section"><h2>Odometer history</h2></div><div class="stack">${rows.map((r) => `<article class="card"><div class="lineitem"><div><h3>${miles(r.odo)}</h3><div class="sub">${fmt(r.date)}${r.notes ? " \xB7 " + esc(r.notes) : ""}</div></div><div>${entryButtons("editReading", "delReading", r.id)}</div></div></article>`).join("")}<article class="card"><div class="lineitem"><div><h3>${miles(v.startOdo)}</h3><div class="sub">${fmt(v.startDate)} \xB7 Starting reading</div></div>${btn("Edit vehicle", "editVehicle", v.id, "small")}</div></article></div>`;
+  return head("Mileage", "Keep the odometer current to update service reminders.", btn("Log mileage", "addReading", "", "primary")) + `<div class="grid">${metric("Odometer", miles(odo(v)), "Highest recorded reading")}${metric("Distance tracked", miles(distance(v)), `Since ${fmt(v.startDate)}`)}${metric("Estimated annual miles", miles(a.value), a.source, true)}</div><div class="notice">The annual estimate uses your actual first and latest readings once they span at least 30 days and show positive mileage. Before that it uses the vehicle\u2019s manual estimate. Service logs and fuel fill-ups also count as odometer readings.</div><div class="section"><h2>Odometer history</h2></div><div class="stack">${rows.map((r) => `<article class="card"><div class="lineitem"><div><h3>${miles(r.odo)}</h3><div class="sub">${fmt(r.date)}${r.notes ? " \xB7 " + esc(r.notes) : ""}</div></div><div>${entryButtons("editReading", "delReading", r.id)}</div></div></article>`).join("")}<article class="card"><div class="lineitem"><div><h3>${miles(v.startOdo)}</h3><div class="sub">${fmt(v.startDate)} \xB7 Starting reading</div></div>${btn("Edit vehicle", "editVehicle", v.id, "small")}</div></article></div>`;
 }
 function fundBreakdown(i, annualMiles, periods) {
   if (i.over) return `<div class="details"><span>Needed now <b>${money(i.gap)}</b></span></div>`;
@@ -204,12 +247,12 @@ function historicalForm() {
 }
 function costs(v) {
   let items = [...own("services", v).map((s) => ({ ...s, category: s.type === "Repair" ? "Repair" : "Maintenance", amount: s.cost, kind: "service" })), ...own("expenses", v).map((e) => ({ ...e, kind: "expense" }))].sort((a, b) => b.date.localeCompare(a.date)), sum = (arr) => arr.reduce((s, e) => s + num(e.amount), 0), opening = historicalItems(v), allItems = [...items, ...opening], operating = allItems.filter((e) => !["Loan payment", "Purchase", "Loan interest"].includes(e.category)), op = sum(operating), cash = sum(allItems), tracked = distance(v), by = categories.map((c) => [c, sum(allItems.filter((e) => e.category === c))]).filter(([, x]) => x > 0), max = Math.max(1, ...by.map(([, x]) => x)), rows = costFilter === "all" ? items : items.filter((e) => e.category === costFilter);
-  return head("Costs", "Track actual cash outflows separately from savings.", btn("Add expense", "addExpense", "", "primary") + btn("Historical balances", "historical", "", "small")) + `<div class="grid">${metric("Operating expenses", money(op), "Fuel, service, insurance & other operating costs")}${metric("Operating cost / mile", tracked ? "$" + rate(op / tracked) : "\u2014", `${miles(tracked)} tracked`, true)}${metric("Total cash outflow", money(cash), "Includes recorded loan and purchase payments")}</div><div class="notice">All recorded costs are included since your starting date. Loan payments, loan interest and purchase payments are excluded from operating cost per mile; depreciation is not estimated. Historical balances are included in lifetime totals but kept separate from dated transactions. Record service costs once in Service; they appear here automatically.</div><article class="card"><h2>Spending by category</h2>${by.length ? by.map(([c, x]) => `<div class="barrow"><span>${esc(c)}</span><div class="track"><i style="width:${x / max * 100}%"></i></div><span class="amt">${money(x)}</span></div>`).join("") : '<p class="sub" style="margin-top:10px">No expenses recorded yet.</p>'}</article><div class="section"><h2>Historical balances</h2>${btn("Edit totals", "historical", "", "small")}</div><article class="card">${v.historical ? `<div class="details"><span>Through <b>${fmt(v.historical.asOf)}</b></span><span>Total <b>${money(sum(opening))}</b></span></div>${opening.map((e) => `<div class="lineitem"><span>${esc(e.category)}</span><b>${money(e.amount)}</b></div>`).join("")}${v.historical.gallons ? `<p class="sub">Historical fuel volume: ${num(v.historical.gallons).toLocaleString()} gal</p>` : ""}` : '<p class="sub">Enter older costs in category totals without creating individual transactions. Exclude anything already logged.</p>'}</article><div class="section"><h2>Expense history</h2><select id="costFilter" aria-label="Filter expenses" style="width:auto;max-width:155px"><option value="all">All categories</option>${categories.map((c) => `<option ${costFilter === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div><div class="stack">${rows.length ? rows.map((e) => `<article class="card"><div class="lineitem"><div><h3>${esc(e.name || e.category)}</h3><div class="sub">${fmt(e.date)} \xB7 ${esc(e.category)}</div></div><div class="right"><b>${money(e.amount)}</b>${entryButtons(e.kind === "service" ? "editService" : "editExpense", e.kind === "service" ? "delService" : "delExpense", e.id)}</div></div>${e.notes ? `<p class="service-note">${esc(e.notes)}</p>` : ""}</article>`).join("") : empty("No matching expenses", "Log fuel, insurance or other costs, or add a service record.", btn("Add expense", "addExpense", "", "primary"))}</div>`;
+  return head("Costs", "Track actual cash outflows separately from savings.", btn("Add expense", "addExpense", "", "primary") + btn("Historical balances", "historical", "", "small")) + `<div class="grid">${metric("Operating expenses", money(op), "Fuel, service, insurance & other operating costs")}${metric("Operating cost / mile", tracked ? "$" + rate(op / tracked) : "\u2014", `${miles(tracked)} tracked`, true)}${metric("Total cash outflow", money(cash), "Includes recorded loan and purchase payments")}</div><div class="notice">All recorded costs are included since your starting date. Loan payments, loan interest and purchase payments are excluded from operating cost per mile; depreciation is not estimated. Historical balances are included in lifetime totals but kept separate from dated transactions. Record service costs once in Service; they appear here automatically.</div><article class="card"><h2>Spending by category</h2>${by.length ? by.map(([c, x]) => `<div class="barrow"><span>${esc(c)}</span><div class="track"><i style="width:${x / max * 100}%"></i></div><span class="amt">${money(x)}</span></div>`).join("") : '<p class="sub" style="margin-top:10px">No expenses recorded yet.</p>'}</article><div class="section"><h2>Historical balances</h2>${btn("Edit totals", "historical", "", "small")}</div><article class="card">${v.historical ? `<div class="details"><span>Through <b>${fmt(v.historical.asOf)}</b></span><span>Total <b>${money(sum(opening))}</b></span></div>${opening.map((e) => `<div class="lineitem"><span>${esc(e.category)}</span><b>${money(e.amount)}</b></div>`).join("")}${v.historical.gallons ? `<p class="sub">Historical fuel volume: ${num(v.historical.gallons).toLocaleString()} gal</p>` : ""}` : '<p class="sub">Enter older costs in category totals without creating individual transactions. Exclude anything already logged.</p>'}</article><div class="section"><h2>Expense history</h2><select id="costFilter" aria-label="Filter expenses" style="width:auto;max-width:155px"><option value="all">All categories</option>${categories.map((c) => `<option ${costFilter === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div><div class="stack">${rows.length ? rows.map((e) => `<article class="card"><div class="lineitem"><div><h3>${esc(e.name || e.category)}</h3><div class="sub">${fmt(e.date)} \xB7 ${esc(e.category)}${num(e.gallons) > 0 ? ` \xB7 ${num(e.gallons).toLocaleString("en-US", { maximumFractionDigits: 3 })} gal` : ""}</div></div><div class="right"><b>${money(e.amount)}</b>${entryButtons(e.kind === "service" ? "editService" : "editExpense", e.kind === "service" ? "delService" : "delExpense", e.id)}</div></div>${e.notes ? `<p class="service-note">${esc(e.notes)}</p>` : ""}</article>`).join("") : empty("No matching expenses", "Log fuel, insurance or other costs, or add a service record.", btn("Add expense", "addExpense", "", "primary"))}</div>`;
 }
 function settings() {
   return head("Data & settings", "Manage backups and installation.", btn("Back to garage", "goGarage", "", "small")) + `<div class="stack"><article class="card"><h2>Back up your garage</h2><p style="margin:8px 0 14px">Export all vehicles, maintenance schedules, transactions, expenses and history into one JSON file. Import replaces this device\u2019s records.</p><div class="actions">${btn("Export JSON", "export", "", "primary")}${btn("Import JSON", "import")}${btn("Export costs CSV", "csv")}</div></article><article class="card"><h2>Install on your phone</h2><p style="margin-top:8px">Host the project on GitHub Pages (HTTPS), open the URL in Chrome on Android, and choose Add to Home screen or Install app. After the first online visit, the app can load offline.</p></article><article class="card"><h2>Cloud sync</h2>${cloudPanel()}<p class="sub" style="margin-top:12px">Due and upcoming flags appear whenever you open the app or update mileage. Background push notifications are not part of this release.</p></article><p class="sub" style="text-align:center">My Garage v${APP_VERSION} \xB7 backup schema 1</p></div>`;
 }
-const field = (name, label, value = "", opts = {}) => `<div class="field ${opts.full ? "full" : ""}"><label for="f_${name}">${label}</label>${opts.type === "textarea" ? `<textarea id="f_${name}" name="${name}" ${opts.required ? "required" : ""}>${esc(value)}</textarea>` : opts.options ? `<select id="f_${name}" name="${name}">${opts.options.map(([key, title]) => `<option value="${esc(key)}" ${String(value) === String(key) ? "selected" : ""}>${esc(title)}</option>`).join("")}</select>` : `<input id="f_${name}" name="${name}" type="${opts.type || "text"}" value="${esc(value)}" ${opts.required ? "required" : ""} ${opts.min !== void 0 ? `min="${opts.min}"` : ""} ${opts.max !== void 0 ? `max="${opts.max}"` : ""} ${opts.step ? `step="${opts.step}"` : ""}>`}${opts.help ? `<small>${opts.help}</small>` : ""}</div>`;
+const field = (name, label, value = "", opts = {}) => `<div class="field ${opts.full ? "full" : ""}"><label for="f_${name}">${label}</label>${opts.type === "textarea" ? `<textarea id="f_${name}" name="${name}" ${opts.required ? "required" : ""}>${esc(value)}</textarea>` : opts.options ? `<select id="f_${name}" name="${name}">${opts.options.map(([key, title]) => `<option value="${esc(key)}" ${String(value) === String(key) ? "selected" : ""}>${esc(title)}</option>`).join("")}</select>` : `<input id="f_${name}" name="${name}" type="${opts.type || "text"}" value="${esc(value)}" ${opts.required ? "required" : ""} ${opts.min !== void 0 ? `min="${opts.min}"` : ""} ${opts.max !== void 0 ? `max="${opts.max}"` : ""} ${opts.step ? `step="${opts.step}"` : ""} ${opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : ""} ${opts.inputmode ? `inputmode="${opts.inputmode}"` : ""}>`}${opts.help ? `<small>${opts.help}</small>` : ""}</div>`;
 const int = (name, label, value = "", opts = {}) => field(name, label, value, { type: "number", min: 0, step: 1, ...opts }), decimal = (name, label, value = "", opts = {}) => field(name, label, value, { type: "number", min: 0, step: ".01", ...opts }), dateField = (name, label, value = "", opts = {}) => field(name, label, value, { type: "date", ...opts }), check = (name, label, checked = false) => `<div class="field full"><label class="check"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}>${label}</label></div>`;
 let submitHandler = null;
 function modal(title, fields, fn) {
@@ -242,7 +285,7 @@ function validLogDate(d, v) {
 function validReading(d, o, v, ignore = "") {
   validLogDate(d, v);
   ensure(Number.isInteger(o) && o >= 0, "Enter a whole, non-negative odometer reading.");
-  let p = [{ date: v.startDate, odo: v.startOdo, id: "base" }, ...own("readings", v), ...own("services", v)].filter((x) => x.id !== ignore);
+  let p = [{ date: v.startDate, odo: v.startOdo, id: "base" }, ...own("readings", v), ...own("services", v), ...own("expenses", v).filter(hasOdo)].filter((x) => x.id !== ignore);
   ensure(p.every((x) => x.date === d || (x.date < d ? num(x.odo) <= o : num(x.odo) >= o)) && o >= num(v.startOdo), "Odometer conflicts with other recorded dates or the starting mileage.");
 }
 function vehicleForm(id) {
@@ -320,12 +363,43 @@ function serviceForm(id = "", planId = "") {
     }
   });
 }
+function fuelForm(id = "") {
+  const v = vehicle(), e = own("expenses", v).find((x) => x.id === id) || {}, newest = fuelStats(v).fills.filter((x) => x.id !== id).sort((a, b) => b.date.localeCompare(a.date) || num(b.odo) - num(a.odo))[0];
+  modal(id ? "Edit fill-up" : "Log fill-up", dateField("date", "Date", e.date || today(), { required: true, max: today() }) + int("odo", "Odometer (mi)", e.odo ?? "", { required: true, placeholder: "Now: " + Math.round(odo(v)).toLocaleString("en-US"), inputmode: "numeric" }) + field("gallons", "Gallons", e.gallons ?? "", { type: "number", min: 0, step: ".001", required: true, inputmode: "decimal" }) + decimal("amount", "Total paid ($)", e.amount ?? "", { required: true, inputmode: "decimal" }) + field("ppg", "Price per gallon ($)", e.gallons ? (num(e.amount) / num(e.gallons)).toFixed(3) : "", { type: "number", min: 0, step: ".001", full: true, inputmode: "decimal", placeholder: newest ? (num(newest.amount) / num(newest.gallons)).toFixed(3) : "", help: "Fills in automatically from gallons and total, or enter this instead of the total." }) + check("full", "I filled the tank completely", id ? !!e.full : true) + check("skipped", "I skipped logging a fill-up before this one", !!e.skipped) + field("notes", "Notes (optional)", e.notes, { full: true }), (f) => {
+    const odoValue = num(f.odo), gallons = num(f.gallons);
+    validReading(f.date, odoValue, v, id);
+    ensure(gallons > 0 && gallons <= 200, "Enter the gallons pumped (more than 0 and up to 200).");
+    let amount = num(f.amount);
+    if (!(amount > 0) && num(f.ppg) > 0) amount = Math.round(gallons * num(f.ppg) * 100) / 100;
+    ensure(amount > 0, "Enter the total paid or the price per gallon.");
+    if (!id) warnHistorical(v, f.date);
+    upsert("expenses", { ...e, id: id || uid(), vid: v.id, date: f.date, category: "Fuel", name: e.name || "Fill-up", amount, gallons, odo: odoValue, full: f.full === "on", skipped: f.skipped === "on", notes: f.notes });
+    if (tab !== "costs") tab = "fuel";
+  });
+  const g = $("f_gallons"), a = $("f_amount"), p = $("f_ppg");
+  let lastEdited = "amount";
+  const sync = () => {
+    const n = num(g.value);
+    if (n <= 0) return;
+    if (lastEdited === "ppg" && p.value !== "") a.value = (n * num(p.value)).toFixed(2);
+    else if (a.value !== "") p.value = (num(a.value) / n).toFixed(3);
+  };
+  g.addEventListener("input", sync);
+  a.addEventListener("input", () => {
+    lastEdited = "amount";
+    sync();
+  });
+  p.addEventListener("input", () => {
+    lastEdited = "ppg";
+    sync();
+  });
+}
 function expenseForm(id) {
   let v = vehicle(), e = own("expenses", v).find((x) => x.id === id) || {};
   modal(id ? "Edit expense" : "Add ownership expense", field("category", "Category", e.category || "Fuel", { options: categories.map((c) => [c, c]), full: true }) + field("name", "Description (optional)", e.name, { full: true }) + dateField("date", "Date", e.date || today(), { required: true, max: today() }) + decimal("amount", "Amount paid ($)", e.amount ?? "", { required: true }) + field("notes", "Notes", e.notes, { type: "textarea", full: true }), (f) => {
     validLogDate(f.date, v);
     if (!id) warnHistorical(v, f.date);
-    upsert("expenses", { id: id || uid(), vid: v.id, date: f.date, category: f.category, name: f.name.trim(), amount: num(f.amount), notes: f.notes });
+    upsert("expenses", { ...e, id: id || uid(), vid: v.id, date: f.date, category: f.category, name: f.name.trim(), amount: num(f.amount), notes: f.notes });
     tab = "costs";
   });
 }
@@ -349,11 +423,11 @@ function download(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 2e3);
 }
 function exportCSV() {
-  let rows = [["Vehicle", "Date", "Category", "Description", "Amount USD", "Odometer", "Notes"]];
+  let rows = [["Vehicle", "Date", "Category", "Description", "Amount USD", "Odometer", "Notes", "Gallons"]];
   for (let v of db.vehicles) {
-    for (let s of own("services", v)) rows.push([vname(v), s.date, s.type, s.name, s.cost, s.odo, s.notes]);
-    for (let e of own("expenses", v)) rows.push([vname(v), e.date, e.category, e.name, e.amount, "", e.notes]);
-    for (let e of historicalItems(v)) rows.push([vname(v), e.date, e.category, e.name, e.amount, "", "Opening balance through date; not a dated transaction"]);
+    for (let s of own("services", v)) rows.push([vname(v), s.date, s.type, s.name, s.cost, s.odo, s.notes, ""]);
+    for (let e of own("expenses", v)) rows.push([vname(v), e.date, e.category, e.name, e.amount, e.odo ?? "", e.notes, e.gallons ?? ""]);
+    for (let e of historicalItems(v)) rows.push([vname(v), e.date, e.category, e.name, e.amount, "", "Opening balance through date; not a dated transaction", ""]);
   }
   let cell = (x) => '"' + String(x ?? "").replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"';
   download("my-garage-costs-" + today() + ".csv", rows.map((r) => r.map(cell).join(",")).join("\r\n"), "text/csv;charset=utf-8");
@@ -467,8 +541,17 @@ document.addEventListener("click", (e) => {
     case "addExpense":
       expenseForm();
       break;
+    case "addFuel":
+      fuelForm();
+      break;
+    case "editFuel":
+      fuelForm(id);
+      break;
+    case "delFuel":
+      del("expenses", id);
+      break;
     case "editExpense":
-      expenseForm(id);
+      isFill(db.expenses.find((x) => x.id === id) || {}) ? fuelForm(id) : expenseForm(id);
       break;
     case "delExpense":
       del("expenses", id);
