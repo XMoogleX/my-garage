@@ -683,3 +683,13 @@ dialog::backdrop {
   background: var(--accent);
   border-radius: 4px 4px 0 0;
 }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chips button {
+  padding: 8px 11px;
+  font-size: 13px;
+}
