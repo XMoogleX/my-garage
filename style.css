@@ -659,3 +659,27 @@ dialog::backdrop {
     padding-right: 10px;
   }
 }
+
+.quick {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.quick button {
+  flex: 1;
+  padding: 14px 8px;
+}
+.spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 72px;
+  margin: 14px 0 10px;
+}
+.spark i {
+  flex: 1;
+  min-width: 4px;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}

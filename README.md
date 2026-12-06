@@ -1,12 +1,19 @@
-# My Garage v0.2.2
+# My Garage v0.3.0
 
 Mobile-first personal vehicle tracker. No subscription or account required for local use. Optional Firebase sync is disabled until configured.
 
 ## Upgrade from v0.1 (IMPORTANT)
 1. On your phone, open the existing app → Settings → Export JSON. Keep the backup outside the repository. If desktop has separate records, export those too.
 2. Extract this ZIP. In the **existing** GitHub repository, replace the files at the same paths with these files, and add the two new files `app.js` and `style.css` next to `index.html` (the app code and styles used to be inline). Do not create a new repository or change the site address. Commit the changes. The Firestore rules file is a reference for Firebase setup, not something GitHub Pages executes.
-3. Open your existing site online in Chrome. Refresh and close/reopen the installed app to let the updated service worker activate. Settings (bottom of the page) or the desktop sidebar should show v0.2.2. Do not clear browser storage or uninstall to force an update.
+3. Open your existing site online in Chrome. Refresh and close/reopen the installed app to let the updated service worker activate. Settings (bottom of the page) or the desktop sidebar should show v0.3.0. Do not clear browser storage or uninstall to force an update.
 4. Confirm your vehicles, readings, schedules, services, expenses, and savings are still present. Version 0.2 uses the same localStorage key and backup schema (version 1). If necessary, import your saved JSON backup via Settings; import replaces local records.
+
+## What's new in v0.3.0
+- **Fuel tab:** log fill-ups (date, odometer, gallons, total paid or price per gallon). Gallons, total and price per gallon calculate each other as you type.
+- **Fuel economy:** MPG is measured between full tanks, using the gallons added since the earlier full fill-up. The first full fill-up is only a starting point, partial fills count toward the next full one, and "I skipped logging a fill-up" restarts measuring so a gap is never counted. Shows average MPG, last tank, fuel cost per mile, average price per gallon, an MPG-by-tank chart and a per-fill-up history. Unusual results are flagged so typos are easy to spot.
+- **Quick log** card on the Garage tab: Fill-up, Service / repair and Odometer are one tap away.
+- Fill-ups are stored as Fuel expenses, so Costs totals, cost per mile and the CSV export include them with no double entry. They also count as odometer readings. The CSV has a new Gallons column.
+- No data migration: the backup schema is still version 1. Existing Fuel expenses without gallons keep working as plain costs and are not used for MPG. Historical gallons remain reference-only. Backups made by older versions import fine.
 
 ## What's new in v0.2.2
 - Log service: choosing a scheduled item no longer overwrites a description or cost you already typed. It only fills fields that are empty or still hold the previous auto-filled value, and it never changes an existing record when editing.
