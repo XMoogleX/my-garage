@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "0.4.0", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
+const APP_VERSION = "0.4.1", KEY = "my-garage-v1", $ = (id) => document.getElementById(id), uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), num = (x) => Number(x) || 0, money = (x) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num(x)), miles = (x) => Math.round(num(x)).toLocaleString("en-US") + " mi", rate = (x) => num(x).toFixed(4), today = () => {
   let d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }, day = (s) => new Date(s + "T12:00:00"), days = (a, b) => Math.round((day(b) - day(a)) / 864e5), fmt = (s) => s ? day(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Not recorded", monthAdd = (s, n) => {
@@ -151,32 +151,39 @@ function progress(value, style = "") {
 function fuelStats(v) {
   const fills = own("expenses", v).filter(isFill).sort((a2, b2) => num(a2.odo) - num(b2.odo) || a2.date.localeCompare(b2.date));
   const segments = new Map();
-  let anchor = null, gal = 0, cost = 0, kinds = new Set();
+  let anchor = null, gal = 0, partialCost = 0, kinds = new Set(), prevType = null, prev = null;
   const start = (f) => {
     anchor = f;
     gal = 0;
-    cost = 0;
+    partialCost = 0;
     kinds = new Set([fuelOf(f)]);
+    prevType = f.skipped || !prev ? null : fuelOf(prev);
   };
   for (const f of fills) {
     if (f.skipped) {
       anchor = null;
       gal = 0;
-      cost = 0;
+      partialCost = 0;
       kinds = new Set();
     }
     if (anchor) {
       gal += num(f.gallons);
-      cost += num(f.amount);
-      kinds.add(fuelOf(f));
       if (f.full) {
         const mi = num(f.odo) - num(anchor.odo);
-        if (mi > 0 && gal > 0) segments.set(f.id, { fill: f, miles: mi, gallons: gal, cost, mpg: mi / gal, type: kinds.size === 1 ? [...kinds][0] : "mixed" });
+        if (mi > 0 && gal > 0) {
+          const type = kinds.size === 1 && (prevType === null || prevType === [...kinds][0]) ? [...kinds][0] : "mixed";
+          const cost = type !== "mixed" && fuelOf(f) !== type ? partialCost + num(f.gallons) * (num(anchor.amount) / num(anchor.gallons)) : partialCost + num(f.amount);
+          segments.set(f.id, { fill: f, miles: mi, gallons: gal, cost, mpg: mi / gal, type });
+        }
         start(f);
+      } else {
+        partialCost += num(f.amount);
+        kinds.add(fuelOf(f));
       }
     } else if (f.full) {
       start(f);
     }
+    prev = f;
   }
   const summarize = (list, rows) => {
     const sum = (k) => list.reduce((s, x) => s + x[k], 0), g = rows.reduce((s, f) => s + num(f.gallons), 0), c = rows.reduce((s, f) => s + num(f.amount), 0);
@@ -216,7 +223,7 @@ function fuel(v) {
   const filter = multi && s.types.includes(fuelFilter) ? fuelFilter : "all", t = multi ? filter === "all" ? null : filter : s.types[0];
   const h = head("Fuel", "Log fill-ups and track fuel economy.", btn("Log fill-up", "addFuel", "", "primary"));
   if (!s.fills.length) return h + empty("No fill-ups yet", "Log a fill-up with the odometer reading and gallons. After two full tanks you will see your miles per gallon.", btn("Log fill-up", "addFuel", "", "primary"));
-  const st = t ? s.by[t] : null, rows = (t ? s.fills.filter((f) => fuelOf(f) === t) : s.fills).slice().reverse();
+  const st = t ? s.by[t] : null, rows = (t ? s.fills.filter((f) => fuelOf(f) === t || s.segments.get(f.id)?.type === t) : s.fills).slice().reverse();
   const filters = multi ? `<div class="filters">${["all", ...s.types].map((k) => `<button type="button" data-fuel-filter="${k}" class="${filter === k ? "active" : ""}">${k === "all" ? "All fuels" : FUELS[k]}</button>`).join("")}</div>` : "";
   const tanks = (n) => `${n} measured tank${n === 1 ? "" : "s"}`;
   let top = "";
@@ -239,9 +246,9 @@ function fuel(v) {
     }
     top = `<article class="card"><h2>Gasoline vs E85</h2>${s.types.map(row).join("")}${cmp ? `<p class="sub" style="margin-top:10px">${cmp}</p>` : ""}</article>`;
   }
-  return h + filters + top + `<div class="notice">MPG is measured between full tanks: miles driven divided by the gallons added since the earlier full fill-up. Your first full fill-up is only the starting point. Partial fills count toward the next full one. If you forgot to log a fill-up, tick that box on the next entry so the gap is not counted.${multi ? " A tank counts toward a fuel type only when it started full of that fuel and was refilled with the same fuel. Tanks right after a switch are mixed and left out of the per-fuel numbers." : ""}</div><div class="section"><h2>Fill-up history</h2><span class="sub">${rows.length} logged</span></div><div class="stack">${rows.map((f) => {
+  return h + filters + top + `<div class="notice">MPG is measured between full tanks: miles driven divided by the gallons added since the earlier full fill-up. Your first full fill-up is only the starting point. Partial fills count toward the next full one. If you forgot to log a fill-up, tick that box on the next entry so the gap is not counted.${multi ? " Each tank counts toward the fuel it was driven on, which is the fuel from the fill-up that started it. The refill only replaces what was used. The first tank after a switch is a blend of both fuels, so it is left out of the per-fuel numbers." : ""}</div><div class="section"><h2>Fill-up history</h2><span class="sub">${rows.length} logged</span></div><div class="stack">${rows.map((f) => {
     const seg = s.segments.get(f.id), mixed = seg && seg.type === "mixed", odd = seg && !mixed && (seg.mpg < 3 || seg.mpg > 150);
-    return `<article class="card"><div class="lineitem"><div><h3>${gal(f.gallons)} gal \xB7 ${money(f.amount)}</h3><div class="sub">${fmt(f.date)} \xB7 ${miles(f.odo)} \xB7 $${(num(f.amount) / num(f.gallons)).toFixed(3)}/gal${multi ? " \xB7 " + FUELS[fuelOf(f)] : ""}</div></div><div class="right">${seg && !mixed ? `<b>${seg.mpg.toFixed(1)}</b> <span class="sub">MPG</span>` : `<span class="sub">${mixed ? "Mixed fuels" : f.full ? "Starting point" : "Partial fill"}</span>`}${entryButtons("editFuel", "delFuel", f.id)}</div></div>${seg ? `<div class="details"><span>${miles(seg.miles)} on ${seg.gallons.toFixed(2)} gal</span><span>$${rate(seg.cost / seg.miles)} per mile</span></div>` : ""}${mixed ? '<p class="service-note">This tank mixed gasoline and E85, so its MPG is not counted for either fuel.</p>' : ""}${f.skipped ? '<p class="service-note">A previous fill-up was not logged, so measuring starts again here.</p>' : ""}${odd ? '<p class="service-note">This looks unusual. Check the odometer and gallons for this and the previous fill-up.</p>' : ""}${f.notes ? `<p class="service-note">${esc(f.notes)}</p>` : ""}</article>`;
+    return `<article class="card"><div class="lineitem"><div><h3>${gal(f.gallons)} gal \xB7 ${money(f.amount)}</h3><div class="sub">${fmt(f.date)} \xB7 ${miles(f.odo)} \xB7 $${(num(f.amount) / num(f.gallons)).toFixed(3)}/gal${multi ? " \xB7 " + FUELS[fuelOf(f)] : ""}</div></div><div class="right">${seg && !mixed ? `<b>${seg.mpg.toFixed(1)}</b> <span class="sub">MPG${multi ? " on " + FUELS[seg.type] : ""}</span>` : `<span class="sub">${mixed ? "Mixed fuels" : f.full ? "Starting point" : "Partial fill"}</span>`}${entryButtons("editFuel", "delFuel", f.id)}</div></div>${seg ? `<div class="details"><span>${miles(seg.miles)} on ${seg.gallons.toFixed(2)} gal</span><span>$${rate(seg.cost / seg.miles)} per mile</span></div>` : ""}${mixed ? '<p class="service-note">This tank was a blend of gasoline and E85, so its MPG is not counted for either fuel.</p>' : ""}${f.skipped ? '<p class="service-note">A previous fill-up was not logged, so measuring starts again here.</p>' : ""}${odd ? '<p class="service-note">This looks unusual. Check the odometer and gallons for this and the previous fill-up.</p>' : ""}${f.notes ? `<p class="service-note">${esc(f.notes)}</p>` : ""}</article>`;
   }).join("")}</div>`;
 }
 function mileage(v) {
